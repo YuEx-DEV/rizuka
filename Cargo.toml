@@ -13,7 +13,6 @@ edition = "2024"
 authors = ["Rizu / Yuuka"]
 license = "MIT"
 repository = "https://github.com/YuEx-DEV/rizuka"
-homepage = "https://github.com/YuEx-DEV/rizuka"
 description = "Lightweight 100% pure-Rust Windows audio mixer, 4-mode AI noise canceller, 8-preset voice changer, and soundboard"
 
 [profile.release]
