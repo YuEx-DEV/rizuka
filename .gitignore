@@ -1,0 +1,25 @@
+# Build output Rust
+/target/
+**/*.rs.bk
+*.pdb
+
+# Output installer & rilis lokal
+/installer/Output/
+/dist/
+/staging/
+*.exe
+*.msi
+
+# File sistem & editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Log & config pribadi jika ada yang tersasar
+*.log
+
+# Dokumen internal pengembangan & mockup statis
+/PROMPT.md
+/design/

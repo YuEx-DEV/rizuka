@@ -1,0 +1,95 @@
+name: Build & Release Rizuka
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run unit tests
+        run: cargo test --workspace
+
+      - name: Build release binary (Rizuka.exe)
+        run: cargo build --release --bin Rizuka
+
+      - name: Determine release version
+        id: meta
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $ver = $env:GITHUB_REF.Replace("refs/tags/v", "")
+          } else {
+            $toml = Get-Content -Raw Cargo.toml
+            $ver = if ($toml -match 'version\s*=\s*"([^"]+)"') { $Matches[1] } else { "0.1.0" }
+          }
+          "version=$ver" >> $env:GITHUB_OUTPUT
+
+      - name: Package portable ZIP and copy standalone exe
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          New-Item -ItemType Directory -Force -Path dist, staging\assets\sounds | Out-Null
+          Copy-Item target\release\Rizuka.exe staging\Rizuka.exe
+          Copy-Item assets\sounds\*.wav staging\assets\sounds\
+          Copy-Item assets\sounds\CREDITS.md staging\assets\sounds\
+          Copy-Item LICENSE, THIRD_PARTY_LICENSES.md, README.md staging\
+          Compress-Archive -Path staging\* -DestinationPath "dist\Rizuka-Portable-$ver.zip" -Force
+          Copy-Item target\release\Rizuka.exe dist\Rizuka.exe
+
+      - name: Build Windows installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          $exe = if ($iscc) { $iscc.Source } else { "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $exe)) {
+            throw "Inno Setup (ISCC.exe) tidak ditemukan di runner."
+          }
+          & $exe "/DMyAppVersion=$ver" "installer\rizuka.iss"
+          Copy-Item "installer\Output\Rizuka-Setup-$ver.exe" "dist\Rizuka-Setup-$ver.exe"
+
+      - name: Generate SHA-256 checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem dist -File | Sort-Object Name | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($_.Name)"
+          } | Set-Content -Path dist\SHA256SUMS.txt -Encoding utf8NoBOM
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rizuka-windows-${{ steps.meta.outputs.version }}
+          path: dist/*
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Rizuka v${{ steps.meta.outputs.version }}
+          generate_release_notes: true
+          files: |
+            dist/Rizuka-Setup-${{ steps.meta.outputs.version }}.exe
+            dist/Rizuka-Portable-${{ steps.meta.outputs.version }}.zip
+            dist/Rizuka.exe
+            dist/SHA256SUMS.txt
